@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>Bookmark Tidy 规则设置</title>
+<style>
+  * { box-sizing: border-box; }
+  body { max-width: 760px; margin: 0 auto; padding: 24px; font: 13px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; color: #222; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: #777; margin-bottom: 20px; }
+  fieldset { border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
+  legend { font-weight: 600; padding: 0 6px; }
+  label { display: block; color: #555; margin-bottom: 4px; }
+  textarea { width: 100%; min-height: 90px; font: 12px/1.5 ui-monospace, Consolas, monospace; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px; }
+  input[type=text], input[type=number] { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; }
+  .row { display: flex; gap: 16px; flex-wrap: wrap; }
+  .row > div { flex: 1; min-width: 200px; }
+  .hint { color: #94a3b8; font-size: 12px; margin-top: 4px; }
+  button { padding: 9px 18px; border: 0; border-radius: 8px; cursor: pointer; font-size: 13px; }
+  .primary { background: #2563eb; color: #fff; }
+  .ghost { background: #eef2f7; color: #333; margin-left: 8px; }
+  #status { margin-left: 10px; color: #16a34a; }
+</style>
+</head>
+<body>
+  <h1>规则设置</h1>
+  <p class="sub">所有规则均为正则或纯文本，每行一条；保存后下次扫描生效。留空则该规则不生效。</p>
+
+  <fieldset>
+    <legend>去重：跟踪参数</legend>
+    <label>比对前剔除的 URL 参数名（纯文本，每行一个）</label>
+    <textarea id="trackingParams"></textarea>
+  </fieldset>
+
+  <fieldset>
+    <legend>标题清洗：噪声正则</legend>
+    <label>匹配到的内容会从标题中删除（正则，每行一条）</label>
+    <textarea id="noisePatterns"></textarea>
+    <div class="row" style="margin-top:8px">
+      <div>
+        <label>标题最大长度（0 = 不截短）</label>
+        <input type="number" id="titleMaxLen" min="0" max="200">
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>账号链接识别（正则，每行一条）</legend>
+    <textarea id="accountPatterns"></textarea>
+  </fieldset>
+
+  <fieldset>
+    <legend>版本/语言链接识别（正则，每行一条）</legend>
+    <textarea id="versionPatterns"></textarea>
+  </fieldset>
+
+  <fieldset>
+    <legend>一次性文章识别（正则，每行一条）</legend>
+    <textarea id="articlePatterns"></textarea>
+    <div class="row" style="margin-top:8px">
+      <div>
+        <label>归档文件夹名称</label>
+        <input type="text" id="archiveFolder">
+      </div>
+    </div>
+  </fieldset>
+
+  <button class="primary" id="save">保存</button>
+  <button class="ghost" id="reset">恢复默认</button>
+  <span id="status"></span>
+
+  <script type="module" src="options.js"></script>
+</body>
+</html>

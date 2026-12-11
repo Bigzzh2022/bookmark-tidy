@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "Bookmark Tidy - 收藏夹整理",
+  "version": "0.1.0",
+  "description": "纯本地的收藏夹整理：死链三态检测、去重、标题清洗、账号/版本链接标记、文章归档建议、导入导出，全程可逆。",
+  "permissions": ["bookmarks", "storage", "downloads", "favicon"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "src/background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "src/popup/popup.html",
+    "default_title": "Bookmark Tidy"
+  },
+  "options_page": "src/options/options.html",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
