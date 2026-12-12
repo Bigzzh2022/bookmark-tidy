@@ -17,6 +17,9 @@
   .danger:hover { background: #b91c1c; }
   .ghost { background: #e2e8f0; color: #1f2937; }
   .ghost:hover { background: #cbd5e1; }
+  #btnAI { background: #7c3aed; }
+  #btnAI:hover { background: #6d28d9; }
+  #btnAI:disabled { opacity: .5; }
   button:disabled { opacity: .5; cursor: default; }
   #statusBar { margin: 10px 0 16px; padding: 8px 12px; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; color: #1e40af; min-height: 18px; }
   #statusBar:empty { display: none; }
@@ -52,6 +55,7 @@
     <div class="toolbar">
       <button class="primary" id="btnScan">扫描本地问题</button>
       <button class="ghost" id="btnDead">检测死链（联网）</button>
+      <button class="primary" id="btnAI">AI 归类</button>
       <button class="ghost" id="btnUndo">撤销上一步</button>
       <button class="ghost" id="btnExport">导出 HTML</button>
       <button class="ghost" id="btnImport">导入 HTML</button>

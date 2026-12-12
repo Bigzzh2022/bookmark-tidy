@@ -24,3 +24,26 @@ export async function saveRules(partial) {
   const cur = await loadRules();
   await chrome.storage.local.set({ [RULES_KEY]: { ...cur, ...partial } });
 }
+
+// ---------- AI 归类配置（含密钥，仅存本地 chrome.storage.local，不上传任何服务器）----------
+const AI_KEY = 'aiConfig';
+
+export const AI_DEFAULTS = {
+  provider: 'deepseek',
+  baseUrl: '',      // 留空用 provider 预设
+  model: '',        // 留空用 provider 预设
+  apiKey: '',
+  batchSize: 25,
+  strategy: 'balanced',
+  categories: [],   // 优先分类名列表
+};
+
+export async function loadAIConfig() {
+  const o = await chrome.storage.local.get(AI_KEY);
+  return { ...AI_DEFAULTS, ...(o[AI_KEY] || {}) };
+}
+
+export async function saveAIConfig(partial) {
+  const cur = await loadAIConfig();
+  await chrome.storage.local.set({ [AI_KEY]: { ...cur, ...partial } });
+}

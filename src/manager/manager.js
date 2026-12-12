@@ -5,16 +5,20 @@ import { findDuplicates } from '../lib/dedupe.js';
 import { classifyUrl } from '../lib/rules.js';
 import { checkLinks, STATUS, STATUS_LABEL } from '../lib/deadlink.js';
 import { normalizeUrl } from '../lib/url.js';
-import { loadRules } from '../lib/rulesStore.js';
+import { loadRules, loadAIConfig } from '../lib/rulesStore.js';
 import { buildInverseOps, pushUndo, undoLast } from '../lib/store.js';
 import { exportHtml, parseHtml } from '../lib/html.js';
+import { classifyAll, shouldAutoCheck } from '../lib/ai.js';
 
 const $ = (id) => document.getElementById(id);
 const state = {
   items: [],
+  folders: [],
   itemById: new Map(),
   rules: null,
   deadResults: null, // Map<id,{status}>
+  aiResults: null,   // Map<id,{folder,confidence,reason}>
+  aiConfig: null,
   suggestions: [],
   checked: new Set(),
 };
@@ -35,8 +39,9 @@ function esc(s) {
 
 async function reload() {
   const tree = await getTree();
-  const { items } = flatten(tree);
+  const { items, folders } = flatten(tree);
   state.items = items;
+  state.folders = folders;
   state.itemById = new Map(items.map((i) => [i.id, i]));
   state.rules = await loadRules();
 }
@@ -164,12 +169,38 @@ function buildSuggestions() {
       });
     }
   }
+
+  // 6. AI 自动归类（仅在运行 AI 归类后生成；文件夹可在 UI 编辑）
+  if (state.aiResults) {
+    const existingNames = (state.folders || []).map((f) => f.title);
+    const strategy = state.aiConfig?.strategy || 'balanced';
+    for (const it of items) {
+      const r = state.aiResults.get(it.id);
+      if (!r || r.error || !r.folder) continue;
+      if (r.folder === it.parentTitle) continue; // 已在目标文件夹
+      const conf = r.confidence || 0;
+      const auto = shouldAutoCheck(r, existingNames, strategy);
+      const tagColor = conf >= 0.8 ? 'green' : conf >= 0.6 ? 'blue' : 'gray';
+      out.push({
+        key: `ai:${it.id}`,
+        section: 'ai',
+        title: it.title,
+        url: it.url,
+        meta: `当前：${it.parentTitle || '(根)'}`,
+        tag: [`AI ${Math.round(conf * 100)}%`, tagColor],
+        op: { type: 'move', id: it.id, folderName: r.folder, fromAi: true },
+        checked: auto,
+        folderInputHtml: `<div class="meta">移至：<input type="text" data-ai-folder="${esc(it.id)}" value="${esc(r.folder)}" style="width:200px;padding:3px 6px;border:1px solid #cbd5e1;border-radius:5px;font-size:12px"> <span style="color:#94a3b8">可编辑</span>${r.reason ? ` · ${esc(r.reason)}` : ''}</div>`,
+      });
+    }
+  }
   return out;
 }
 
 // ---------- 渲染 ----------
 
 const SECTION_DEFS = [
+  ['ai', 'AI 自动归类（先 review 再应用，目标文件夹可编辑）'],
   ['title', '标题清洗（去消息计数噪声 / 超长截短）'],
   ['dup', '重复书签（精确 + 近似）'],
   ['dead', '死链检测（三态判定）'],
@@ -212,6 +243,7 @@ function render() {
             <div class="url">${esc(s.url)}</div>
             ${s.detail ? `<div class="meta">${s.detail}</div>` : ''}
             ${s.meta ? `<div class="meta">${esc(s.meta)}</div>` : ''}
+            ${s.folderInputHtml || ''}
           </div>`;
         body.appendChild(row);
       }
@@ -271,6 +303,36 @@ async function scanDead() {
   status(`死链检测完成：${bad} 条异常（含三态判定）。`);
 }
 
+async function scanAI() {
+  await reload();
+  const cfg = await loadAIConfig();
+  state.aiConfig = cfg;
+  if (!cfg.apiKey && cfg.provider !== 'ollama') {
+    status('请先在「规则设置」中配置 AI 的 API Key（密钥仅存本机）。', true);
+    chrome.runtime.openOptionsPage();
+    return;
+  }
+  const btn = $('btnAI');
+  btn.disabled = true;
+  const targets = state.items.map((it) => ({
+    id: it.id, title: it.title, url: it.url, parentTitle: it.parentTitle,
+  }));
+  status(`AI 归类中（每批 ${cfg.batchSize} 条，共 ${targets.length} 条）…`);
+  let errCount = 0;
+  const { results, errors } = await classifyAll(targets, cfg, {
+    onProgress: (d, t) => status(`AI 归类中… ${d}/${t}${errCount ? `（${errCount} 批失败）` : ''}`),
+  });
+  errCount = errors.length;
+  state.aiResults = results;
+  btn.disabled = false;
+  state.suggestions = buildSuggestions();
+  const valid = new Set(state.suggestions.filter((s) => s.checked).map((s) => s.key));
+  state.checked = valid;
+  render();
+  const moved = state.suggestions.filter((s) => s.section === 'ai').length;
+  status(`AI 归类完成：建议移动 ${moved} 条${errCount ? `，${errCount} 批失败` : ''}。请 review 后勾选应用。`);
+}
+
 // ---------- 应用与撤销 ----------
 
 async function applySelected() {
@@ -285,6 +347,14 @@ async function applySelected() {
     for (const s of chosen) {
       const op = { ...s.op };
       if (op.type === 'move' && op.folderName) {
+        // AI 建议的文件夹以用户在输入框里编辑后的值为准（清空则跳过）
+        if (op.fromAi) {
+          const input = document.querySelector(`input[data-ai-folder="${CSS.escape(String(op.id))}"]`);
+          const v = input?.value.trim();
+          if (!v) continue;
+          op.folderName = v;
+          delete op.fromAi;
+        }
         const folderId = await ensureFolderPath([op.folderName]);
         op.destination = { parentId: folderId };
         delete op.folderName;
@@ -394,6 +464,7 @@ async function doImport(file) {
 
 $('btnScan').addEventListener('click', scanLocal);
 $('btnDead').addEventListener('click', scanDead);
+$('btnAI').addEventListener('click', scanAI);
 $('btnApply').addEventListener('click', applySelected);
 $('btnUndo').addEventListener('click', undo);
 $('btnExport').addEventListener('click', doExport);

@@ -65,6 +65,58 @@
     </div>
   </fieldset>
 
+  <fieldset>
+    <legend>AI 自动归类（第二期）</legend>
+    <p class="hint" style="margin:0 0 10px">密钥仅保存在本机浏览器，不会上传到任何后端；调用直接从你的浏览器发往所选服务商。</p>
+    <div class="row">
+      <div>
+        <label>服务商</label>
+        <select id="aiProvider" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px">
+          <option value="deepseek">DeepSeek</option>
+          <option value="openai">OpenAI</option>
+          <option value="ollama">Ollama（本地）</option>
+          <option value="gemini">Gemini</option>
+          <option value="custom">自定义（OpenAI 兼容）</option>
+        </select>
+      </div>
+      <div>
+        <label>模型（留空用默认）</label>
+        <input type="text" id="aiModel" placeholder="如 deepseek-chat">
+      </div>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <div>
+        <label>API Base URL（留空用预设，自定义必填）</label>
+        <input type="text" id="aiBaseUrl" placeholder="https://api.deepseek.com">
+      </div>
+      <div>
+        <label>API Key</label>
+        <input type="password" id="aiApiKey" placeholder="sk-...">
+      </div>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <div>
+        <label>每批条数</label>
+        <input type="number" id="aiBatchSize" min="1" max="100" style="width:80px">
+      </div>
+      <div>
+        <label>策略（决定自动勾选阈值）</label>
+        <select id="aiStrategy" style="padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px">
+          <option value="conservative">保守（≥0.8 且已有分类）</option>
+          <option value="balanced">平衡（≥0.6）</option>
+          <option value="aggressive">激进（≥0.3）</option>
+        </select>
+      </div>
+    </div>
+    <label style="margin-top:8px">优先分类名（每行一个，AI 优先归入这些文件夹）</label>
+    <textarea id="aiCategories" placeholder="技术&#10;阅读&#10;购物&#10;工具"></textarea>
+    <div style="margin-top:10px">
+      <button class="primary" id="aiSave">保存 AI 配置</button>
+      <button class="ghost" id="aiTest">测试连接（发 1 条探测）</button>
+      <span id="aiStatus"></span>
+    </div>
+  </fieldset>
+
   <button class="primary" id="save">保存</button>
   <button class="ghost" id="reset">恢复默认</button>
   <span id="status"></span>

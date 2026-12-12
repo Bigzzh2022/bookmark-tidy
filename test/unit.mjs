@@ -7,6 +7,7 @@ import { classifyUrl } from '../src/lib/rules.js';
 import { buildInverseOps } from '../src/lib/store.js';
 import { exportHtml } from '../src/lib/html.js';
 import { checkLinks, STATUS } from '../src/lib/deadlink.js';
+import { extractJson, classifyBatch, classifyAll, shouldAutoCheck, callLLM } from '../src/lib/ai.js';
 
 let pass = 0, fail = 0;
 const failures = [];
@@ -242,6 +243,60 @@ test('死链：reached 标记正确（有响应 vs 纯网络失败）', withFetc
   assert.equal(r.get('err').reached, true);
   assert.equal(r.get('down').reached, false);
 }));
+
+// ---------- ai.js：JSON 解析 / 批量 / 重试 / 策略 ----------
+function withAIFetch(makeResp, fn) {
+  return async () => {
+    let n = 0;
+    global.fetch = async () => { const r = makeResp(n++); return { status: r.status, async text() { return r.body; } }; };
+    try { await fn(); } finally { global.fetch = realFetch; }
+  };
+}
+const aiOk = (content) => ({ status: 200, body: JSON.stringify({ choices: [{ message: { content } }] }) });
+
+test('AI extractJson: 普通数组 / ```json 包裹 / 尾逗号修复 / 无 JSON', () => {
+  assert.deepEqual(extractJson('[{"i":0,"folder":"技术"}]'), [{ i: 0, folder: '技术' }]);
+  assert.deepEqual(extractJson('```json\n[{"i":0}]\n```'), [{ i: 0 }]);
+  assert.deepEqual(extractJson('[{"i":0},]'), [{ i: 0 }]);
+  assert.equal(extractJson('no json here'), null);
+});
+test('AI classifyBatch: 按 i 映射、confidence 0-100 归一化、缺失项默认空', withAIFetch(() => aiOk('[{"i":0,"folder":"技术","confidence":90,"reason":"代码"},{"i":1,"folder":"","confidence":0.5}]'), async () => {
+  const items = [{ id: 'a', title: 'A', parentTitle: '根' }, { id: 'b', title: 'B', parentTitle: '根' }, { id: 'c', title: 'C', parentTitle: '根' }];
+  const r = await classifyBatch(items, { provider: 'deepseek', apiKey: 'k' }, [], 'balanced');
+  assert.equal(r.length, 3);
+  assert.equal(r[0].folder, '技术');
+  assert.equal(r[0].confidence, 0.9);
+  assert.equal(r[1].folder, '');
+  assert.equal(r[2].folder, '');
+}));
+test('AI classifyAll: 分批调用次数 + 进度回调', withAIFetch(() => aiOk('[{"i":0,"folder":"技术","confidence":0.9}]'), async () => {
+  const items = Array.from({ length: 5 }, (_, i) => ({ id: String(i), title: 't' + i, parentTitle: '根' }));
+  const calls = [];
+  let prog = [];
+  await classifyAll(items, { provider: 'deepseek', apiKey: 'k', batchSize: 2, strategy: 'balanced' }, {
+    fetch: async () => { calls.push(1); return aiOk('[{"i":0,"folder":"技术","confidence":0.9}]'); },
+    onProgress: (d, t) => prog.push([d, t]),
+  });
+  assert.equal(calls.length, 3);
+  assert.equal(prog[prog.length - 1][0], 5);
+}));
+test('AI callLLM: 429 自动重试后成功', withAIFetch((i) => (i < 2 ? { status: 429, body: 'rate limited' } : aiOk('ok-content')), async () => {
+  const text = await callLLM({ provider: 'deepseek', apiKey: 'k' }, [], { maxRetries: 2 });
+  assert.ok(text.includes('ok-content'));
+}));
+test('AI callLLM: 400 回退去掉 response_format 后成功', withAIFetch((i) => (i === 0 ? { status: 400, body: 'unsupported' } : aiOk('fallback-ok')), async () => {
+  const text = await callLLM({ provider: 'deepseek', apiKey: 'k' }, [], { maxRetries: 0 });
+  assert.ok(text.includes('fallback-ok'));
+}));
+test('AI shouldAutoCheck: 三档阈值 + 保守偏好已有分类 + 空/错误不勾', () => {
+  const existing = ['技术', '阅读'];
+  assert.equal(shouldAutoCheck({ folder: '技术', confidence: 0.9 }, existing, 'conservative'), true);
+  assert.equal(shouldAutoCheck({ folder: '新建分类', confidence: 0.9 }, existing, 'conservative'), false);
+  assert.equal(shouldAutoCheck({ folder: '新建分类', confidence: 0.9 }, existing, 'aggressive'), true);
+  assert.equal(shouldAutoCheck({ folder: '技术', confidence: 0.5 }, existing, 'balanced'), false);
+  assert.equal(shouldAutoCheck({ folder: '', confidence: 0.9 }, existing, 'balanced'), false);
+  assert.equal(shouldAutoCheck({ folder: '技术', confidence: 0.9, error: true }, existing, 'balanced'), false);
+});
 
 // ---------- 运行 ----------
 for (const { name, fn } of tests) {
