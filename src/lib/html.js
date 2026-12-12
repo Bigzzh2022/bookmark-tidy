@@ -27,6 +27,11 @@ function toSec(ms) {
  * favicons: Map<url, dataUrl>（可选，chrome://favicon 抓取结果）
  */
 export function exportHtml(tree, favicons = new Map()) {
+  // getTree() 的根节点（id '0'、空 title）不是真实文件夹，不能导出成 <H3>，否则整体多套一层无名文件夹
+  let top = tree;
+  if (Array.isArray(tree) && tree.length === 1 && !tree[0].url && (!tree[0].title || tree[0].id === '0')) {
+    top = tree[0].children || [];
+  }
   const parts = [HEADER, '<DL><p>\n'];
   const walk = (nodes, indent) => {
     const pad = '    '.repeat(indent);
@@ -45,7 +50,7 @@ export function exportHtml(tree, favicons = new Map()) {
       }
     }
   };
-  walk(tree, 1);
+  walk(top, 1);
   parts.push('</DL><p>\n');
   return parts.join('');
 }

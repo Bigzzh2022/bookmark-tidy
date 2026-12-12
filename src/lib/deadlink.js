@@ -21,14 +21,15 @@ async function probe(url, timeoutMs) {
     });
     // 不消费 body，立刻断开，省流量
     try { res.body?.cancel(); } catch { /* ignore */ }
-    if (res.status === 404 || res.status === 410) return STATUS.PAGE_DEAD;
+    // reached=true 表示服务器有响应（哪怕是 4xx/5xx）；reached=false 表示根本没触达服务器
+    if (res.status === 404 || res.status === 410) return { status: STATUS.PAGE_DEAD, reached: true };
     if (res.status === 401 || res.status === 403 || res.status === 429 || res.status >= 500) {
-      return STATUS.UNREACHABLE;
+      return { status: STATUS.UNREACHABLE, reached: true };
     }
-    return STATUS.OK; // 2xx/3xx
+    return { status: STATUS.OK, reached: true }; // 2xx/3xx
   } catch {
-    // 超时、DNS 失败、连接拒绝等 —— 可能是暂时不可达，也可能是整站没了，先记 unreachable
-    return STATUS.UNREACHABLE;
+    // 超时、DNS 失败、连接拒绝等 —— 服务器未响应
+    return { status: STATUS.UNREACHABLE, reached: false };
   } finally {
     clearTimeout(timer);
   }
@@ -38,7 +39,7 @@ async function probe(url, timeoutMs) {
  * 并发探测全部链接，再按域名聚合判定整站嫌疑。
  * @param items [{id,url}]
  * @param opts { concurrency, timeout, onProgress(done,total) }
- * @returns Map<id, {status, httpChecked:boolean}>
+ * @returns Map<id, {status, reached:boolean}>
  */
 export async function checkLinks(items, opts = {}) {
   const concurrency = opts.concurrency ?? 6;
@@ -52,31 +53,32 @@ export async function checkLinks(items, opts = {}) {
     while (queue.length) {
       const it = queue.shift();
       if (!it) break;
-      results.set(it.id, { status: await probe(it.url, timeout) });
+      results.set(it.id, await probe(it.url, timeout));
       done++;
       onProgress(done, done + queue.length);
     }
   }
   await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
 
-  // 域名聚合：同域名 ≥3 条且全部失败 → 整站嫌疑（覆盖其中的 unreachable/page-dead）
+  // 域名聚合：只有当某域名下所有探针都「根本没触达服务器」（DNS/连接/超时，reached=false）
+  // 且数量 ≥3 时，才判整站嫌疑。404/403/500 都说明服务器有响应 → 站点是活的，只能算单页/暂时问题。
   const byHost = new Map();
   for (const it of items) {
     const st = results.get(it.id);
     if (!st) continue;
     const h = getHost(it.url);
     if (!h) continue;
-    if (!byHost.has(h)) byHost.set(h, { total: 0, failed: 0, ids: [] });
+    if (!byHost.has(h)) byHost.set(h, { total: 0, networkFail: 0, ids: [] });
     const agg = byHost.get(h);
     agg.total++;
-    if (st.status !== STATUS.OK) {
-      agg.failed++;
+    if (st.reached === false) {
+      agg.networkFail++;
       agg.ids.push(it.id);
     }
   }
   for (const agg of byHost.values()) {
-    if (agg.total >= 3 && agg.failed === agg.total) {
-      for (const id of agg.ids) results.set(id, { status: STATUS.SITE_SUSPECT });
+    if (agg.total >= 3 && agg.networkFail === agg.total) {
+      for (const id of agg.ids) results.set(id, { status: STATUS.SITE_SUSPECT, reached: false });
     }
   }
   return results;

@@ -37,6 +37,16 @@
 - 死链探测利用扩展页 `host_permissions` 绕过 CORS，GET 后立即 cancel body 省流量。
 - 撤销基于 `chrome.storage.local` 的逆操作栈：update/move 存前值，remove 存节点完整快照。
 
+## 测试
+
+```bash
+node test/unit.mjs        # 纯函数单测（含死链三态逻辑的 mock-fetch 回归用例，零依赖）
+node test/static_check.mjs # manifest 字段 / 引用资源 / 模块导入路径完整性
+```
+
+- 单测与静态校验可在任意环境复现。
+- 真实网络的死链探测建议在加载扩展的浏览器里点「检测死链」实测（沙箱网络结果仅供参考）。
+
 ## 路线图
 
 - 第二期：AI 自动归类（OpenAI / Gemini / DeepSeek / Ollama 任选，批量 + 先 review 再应用）。
